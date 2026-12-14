@@ -1,11 +1,14 @@
 name: Release
 
 # A `v*` tag builds Snowfall, its installer and a portable exe, and publishes them as a GitHub Release.
+# A push to the `release` branch does the same for the version in windows/Cargo.toml, tagging it `vX.Y.Z` on that
+# commit, unless that version is released already.
 # Run by hand, or for a pull request that touches the installer, it builds the same and keeps them as a workflow
 # artifact, with no release.
 on:
   push:
     tags: ["v*"]
+    branches: [release]
   workflow_dispatch:
   pull_request:
     paths: ["installer/**", ".github/workflows/release.yml"]
@@ -60,7 +63,7 @@ jobs:
           path: dist/
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || github.ref_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -74,7 +77,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag="$GITHUB_REF_NAME"
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            tag="v${{ needs.build.outputs.version }}"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              echo "::notice::$tag is released already; raise the version in windows/Cargo.toml to release again."
+              exit 0
+            fi
+          fi
           prerelease=""
-          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/Snowfall-Setup.exe dist/Snowfall.exe --repo "$GITHUB_REPOSITORY" \
+          case "$tag" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$tag" dist/Snowfall-Setup.exe dist/Snowfall.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Snowfall ${{ needs.build.outputs.version }}" --generate-notes $prerelease
