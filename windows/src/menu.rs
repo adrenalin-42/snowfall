@@ -93,6 +93,7 @@ pub fn build(settings: &Settings, context: &Context) -> Vec<Item> {
         },
         Item::Separator,
         toggle(text.open_at_login, settings.open_at_login, Change::OpenAtLogin, true),
+        toggle(text.auto_update_check, settings.auto_update_check, Change::AutoUpdateCheck, true),
         command(&text.check_for_updates.replace("{version}", context.version), Action::CheckForUpdates, true),
         command(text.quit, Action::Quit, true),
     ]
@@ -216,6 +217,7 @@ mod tests {
                 "Show over full screen",
                 "Show in screenshots",
                 "Open at login",
+                "Check for updates automatically",
                 "Snowfall 1.2.3: check for updates",
                 "Quit"
             ]
@@ -246,6 +248,7 @@ mod tests {
         assert_eq!(state(find(&menu, "Plough the taskbar")), (true, true));
         assert_eq!(state(find(&menu, "Melt")), (true, true));
         assert_eq!(state(find(&menu, "Open at login")), (true, true));
+        assert_eq!(state(find(&menu, "Check for updates automatically")), (false, true));
         assert_eq!(state(find(&menu, "Behind windows")), (false, true));
         assert_eq!(state(find(&menu, "Show in screenshots")), (false, true));
     }

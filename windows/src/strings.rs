@@ -52,6 +52,7 @@ pub struct Strings {
     /// Shown instead of "Show in screenshots" while the snow is behind windows, where Windows can't hide it from capture.
     pub always_in_screenshots: &'static str,
     pub open_at_login: &'static str,
+    pub auto_update_check: &'static str,
     /// "Snowfall {version}: check for updates".
     pub check_for_updates: &'static str,
     pub quit: &'static str,
@@ -94,6 +95,7 @@ pub const ENGLISH: Strings = Strings {
     show_in_screenshots: "Show in screenshots",
     always_in_screenshots: "Show in screenshots (always, behind windows)",
     open_at_login: "Open at login",
+    auto_update_check: "Check for updates automatically",
     check_for_updates: "Snowfall {version}: check for updates",
     quit: "Quit",
     first_run: "Snowfall is running — settings are in the snowflake icon.",
@@ -131,6 +133,7 @@ pub const RUSSIAN: Strings = Strings {
     show_in_screenshots: "Показывать на скриншотах",
     always_in_screenshots: "Показывать на скриншотах (всегда, за окнами)",
     open_at_login: "Запускать при входе",
+    auto_update_check: "Проверять обновления автоматически",
     check_for_updates: "Snowfall {version}: проверить обновления",
     quit: "Выход",
     first_run: "Snowfall запущен — настройки в значке снежинки.",
@@ -142,7 +145,7 @@ pub const RUSSIAN: Strings = Strings {
 /// Copy for the settings window; setting names and choices still come from the menu.
 pub struct WindowStrings {
     pub tabs: [&'static str; 5],
-    pub explanations: [&'static str; 13],
+    pub explanations: [&'static str; 14],
     pub full_screen: &'static str,
     pub updates: &'static str,
     pub buttons: [&'static str; 4],
@@ -186,6 +189,7 @@ const WINDOW_ENGLISH: WindowStrings = WindowStrings {
         "Now and then a snowplough clears deep snow.",
         "Snow freezes while the laptop runs on battery.",
         "Snowfall starts with Windows.",
+        "Looks on GitHub once a day for a newer Snowfall.",
     ],
     full_screen: "Show over full-screen windows",
     updates: "Updates",
@@ -221,6 +225,7 @@ const WINDOW_RUSSIAN: WindowStrings = WindowStrings {
         "Иногда приезжает снегоочиститель и убирает глубокий снег.",
         "Снег замирает, когда ноутбук работает от батареи.",
         "Snowfall стартует вместе с Windows.",
+        "Раз в день ищет новую версию Snowfall на GitHub.",
     ],
     full_screen: "Поверх полноэкранных окон",
     updates: "Обновления",

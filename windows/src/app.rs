@@ -190,8 +190,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, 
             unsafe {
                 let _ = SetTimer(Some(window), TIMER_UPDATES, 60 * 60 * 1000, None);
             }
+            // Only the person's own Check for updates reaches GitHub unless they turned on automatic checks.
+            let automatic = APP.with_borrow(|app| app.as_ref().is_some_and(|app| app.settings.auto_update_check));
             let last = Registry.number("lastUpdateCheck").map(u64::from);
-            if releases::due(last, unix_now()) {
+            if automatic && releases::due(last, unix_now()) {
                 check_for_updates(window, false);
             }
             LRESULT(0)

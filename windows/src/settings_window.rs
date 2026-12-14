@@ -185,7 +185,10 @@ pub fn build(settings: &Settings, context: &Context) -> View {
                 footer: copy.quit_hint,
                 groups: vec![
                     group(vec![toggle(Change::OpenAtLogin(false), 12), toggle(Change::PauseOnBattery(false), 11)]),
-                    group(vec![action(Action::CheckForUpdates, copy.updates, copy.installed.replace("{version}", context.version), 2)]),
+                    group(vec![
+                        action(Action::CheckForUpdates, copy.updates, copy.installed.replace("{version}", context.version), 2),
+                        toggle(Change::AutoUpdateCheck(false), 13),
+                    ]),
                 ],
             },
         ],
@@ -444,6 +447,7 @@ mod tests {
                             Change::ShowOverFullScreen(true),
                             Change::ShowInScreenshots(true),
                             Change::OpenAtLogin(false),
+                            Change::AutoUpdateCheck(true),
                             Change::PauseOnBattery(true),
                         ] {
                             settings.apply(&change);

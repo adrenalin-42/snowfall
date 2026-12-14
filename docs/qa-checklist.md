@@ -109,6 +109,7 @@ Start from a clean profile where an item says so: quit Snowfall, delete `HKCU\So
 - [ ] On a clean profile, the first launch shows one notification ("Snowfall is running — settings are in the snowflake icon"), and registers start at login for the current exe. The second launch shows none.
 - [ ] Open at login off removes the start-at-login entry; on adds it back. Signing out and in starts Snowfall only when it is on.
 - [ ] **Check for updates** from the menu says "You have the latest Snowfall" when current, "Couldn't reach GitHub…" when offline, and offers a newer release when there is one; clicking that notification opens the release page.
+- [ ] **Check for updates automatically** is off on a clean profile: the log shows no update check, even after an hour. Turned on, a check runs within the hour and then once a day; turned off again, none run.
 
 ## Installer
 

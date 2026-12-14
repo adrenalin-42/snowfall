@@ -61,6 +61,8 @@ pub struct Settings {
     pub show_over_full_screen: bool,
     pub show_in_screenshots: bool,
     pub open_at_login: bool,
+    /// Looks on GitHub once a day for a newer release. Off by default: nothing leaves the computer unless asked for.
+    pub auto_update_check: bool,
     pub window_theme: WindowTheme,
 }
 
@@ -80,6 +82,7 @@ impl Default for Settings {
             show_over_full_screen: false,
             show_in_screenshots: false,
             open_at_login: true,
+            auto_update_check: false,
             window_theme: WindowTheme::Auto,
         }
     }
@@ -102,6 +105,7 @@ pub enum Change {
     ShowOverFullScreen(bool),
     ShowInScreenshots(bool),
     OpenAtLogin(bool),
+    AutoUpdateCheck(bool),
     WindowTheme(WindowTheme),
 }
 
@@ -126,6 +130,7 @@ impl Settings {
             Change::ShowOverFullScreen(on) => self.show_over_full_screen = on,
             Change::ShowInScreenshots(on) => self.show_in_screenshots = on,
             Change::OpenAtLogin(on) => self.open_at_login = on,
+            Change::AutoUpdateCheck(on) => self.auto_update_check = on,
             Change::WindowTheme(theme) => self.window_theme = theme,
         }
     }
@@ -155,6 +160,7 @@ impl Settings {
             show_over_full_screen: flag("showOverFullScreen", defaults.show_over_full_screen),
             show_in_screenshots: flag("showInScreenshots", defaults.show_in_screenshots),
             open_at_login: flag("openAtLogin", defaults.open_at_login),
+            auto_update_check: flag("autoUpdateCheck", defaults.auto_update_check),
             window_theme: match store.number("windowTheme") {
                 Some(1) => WindowTheme::Light,
                 Some(2) => WindowTheme::Dark,
@@ -177,6 +183,7 @@ impl Settings {
         store.set_number("showOverFullScreen", self.show_over_full_screen as u32);
         store.set_number("showInScreenshots", self.show_in_screenshots as u32);
         store.set_number("openAtLogin", self.open_at_login as u32);
+        store.set_number("autoUpdateCheck", self.auto_update_check as u32);
         store.set_number(
             "windowTheme",
             match self.window_theme {
@@ -271,6 +278,7 @@ mod tests {
         assert!(!settings.show_over_full_screen);
         assert!(!settings.show_in_screenshots);
         assert!(settings.open_at_login);
+        assert!(!settings.auto_update_check, "no network unless asked for");
     }
 
     #[test]
@@ -294,6 +302,7 @@ mod tests {
             show_over_full_screen: true,
             show_in_screenshots: true,
             open_at_login: false,
+            auto_update_check: true,
             window_theme: WindowTheme::Dark,
         };
         let mut store = MemoryStore::default();

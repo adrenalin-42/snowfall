@@ -13,7 +13,7 @@ Get the latest release from [GitHub Releases](https://github.com/dsahakyan15/sno
 - **Snowfall-Setup.exe** installs Snowfall for your user account, with no administrator rights, adds it to the Start menu and starts it. Uninstall it from Settings → Apps; that also removes its settings and its start-at-login entry.
 - **Snowfall.exe** is the same app without an installer. Run it from anywhere.
 
-Snowfall lives in the notification area: click the snowflake for its settings. Once a day it checks GitHub for a newer release and tells you, and it never downloads anything by itself.
+Snowfall lives in the notification area: click the snowflake for its settings. It checks GitHub for a newer release only when you ask (**Check for updates**), or once a day if you turn on **Check for updates automatically**; it never downloads anything by itself.
 
 ## Building
 
