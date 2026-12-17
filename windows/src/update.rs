@@ -13,7 +13,7 @@ use windows::core::{PCWSTR, w};
 
 /// GitHub's API for the latest release that isn't a pre-release.
 const HOST: PCWSTR = w!("api.github.com");
-const PATH: PCWSTR = w!("/repos/dsahakyan15/snowfall/releases/latest");
+const PATH: PCWSTR = w!("/repos/adrenalin-42/snowfall/releases/latest");
 /// How often to look on its own, in seconds.
 pub const INTERVAL: u64 = 24 * 60 * 60;
 
@@ -297,13 +297,13 @@ mod tests {
         assert_eq!(compare("", "1.0.0"), None);
     }
 
-    const ANSWER: &str = r#"{"url":"https://api.github.com/repos/x/y/releases/1","html_url":"https://github.com/dsahakyan15/snowfall/releases/tag/v0.2.0","id":1,"tag_name":"v0.2.0","name":"Snowfall \"0.2\"","author":{"html_url":"https://github.com/someone"}}"#;
+    const ANSWER: &str = r#"{"url":"https://api.github.com/repos/x/y/releases/1","html_url":"https://github.com/adrenalin-42/snowfall/releases/tag/v0.2.0","id":1,"tag_name":"v0.2.0","name":"Snowfall \"0.2\"","author":{"html_url":"https://github.com/someone"}}"#;
 
     #[test]
     fn a_newer_release_is_offered_with_its_page() {
         let release = newer(ANSWER, "0.1.0").expect("a newer release");
         assert_eq!(release.version, "0.2.0");
-        assert_eq!(release.url, "https://github.com/dsahakyan15/snowfall/releases/tag/v0.2.0");
+        assert_eq!(release.url, "https://github.com/adrenalin-42/snowfall/releases/tag/v0.2.0");
     }
 
     #[test]

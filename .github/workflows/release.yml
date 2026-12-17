@@ -87,5 +87,8 @@ jobs:
           fi
           prerelease=""
           case "$tag" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$tag" dist/Snowfall-Setup.exe dist/Snowfall.exe --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Snowfall ${{ needs.build.outputs.version }}" --generate-notes $prerelease
+          # Checksums go along as a file, and at the top of the notes, so a download can be checked against them.
+          (cd dist && sha256sum Snowfall-Setup.exe Snowfall.exe > SHA256SUMS.txt)
+          notes=$(printf '### SHA-256 checksums\n\n```\n%s\n```\n' "$(cat dist/SHA256SUMS.txt)")
+          gh release create "$tag" dist/Snowfall-Setup.exe dist/Snowfall.exe dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Snowfall ${{ needs.build.outputs.version }}" --notes "$notes" --generate-notes $prerelease

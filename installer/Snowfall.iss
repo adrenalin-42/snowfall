@@ -15,9 +15,9 @@ AppVersion={#Version}
 AppVerName=Snowfall {#Version}
 VersionInfoVersion={#NumericVersion}
 AppPublisher=The Snowfall contributors
-AppPublisherURL=https://github.com/dsahakyan15/snowfall
-AppSupportURL=https://github.com/dsahakyan15/snowfall/issues
-AppUpdatesURL=https://github.com/dsahakyan15/snowfall/releases
+AppPublisherURL=https://github.com/adrenalin-42/snowfall
+AppSupportURL=https://github.com/adrenalin-42/snowfall
+AppUpdatesURL=https://github.com/adrenalin-42/snowfall/releases
 ; Per user, in the user's own programs folder: no UAC prompt.
 PrivilegesRequired=lowest
 DefaultDirName={userpf}\Snowfall
