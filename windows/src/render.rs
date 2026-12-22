@@ -579,7 +579,14 @@ mod tests {
 
     #[test]
     fn shaders_compile_without_a_display() {
+        for (entry, target) in VERTEX_SHADERS.map(|e| (e, c"vs_4_0")).into_iter().chain(PIXEL_SHADERS.map(|e| (e, c"ps_4_0"))) {
+            let began = std::time::Instant::now();
+            compile(entry, target).unwrap();
+            eprintln!("SHADER {entry:?} {:?}", began.elapsed());
+        }
+        let began = std::time::Instant::now();
         compile_all().expect("the shaders must compile on supported D3D11 devices");
+        eprintln!("SHADER all {:?}", began.elapsed());
     }
 }
 
