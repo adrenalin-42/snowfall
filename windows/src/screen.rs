@@ -24,6 +24,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Error, PCWSTR, Result, w};
 
+use snowfall_core::festive::{self, Festive};
 use snowfall_core::geometry::V2;
 use snowfall_core::simulation::{Pace, SnowSimulation, WindowId, WindowSurface};
 
@@ -31,7 +32,7 @@ use crate::desktop::DesktopLayer;
 use crate::light::{Backdrop, Sky, Wallpapers};
 use crate::log;
 use crate::power::{self, Power};
-use crate::render::{Ambient, Gpu, Surface};
+use crate::render::{Ambient, Decorations, Gpu, Surface};
 use crate::settings::Settings;
 use crate::tracker::{COVER_ONLY, Tracker, class_name, cloaked, process_name};
 
@@ -39,6 +40,9 @@ const CLASS: PCWSTR = w!("SnowfallOverlay");
 /// How long the snow takes to fade out under a full-screen app, and back in after, in seconds.
 const FADE_OUT: f64 = 0.25;
 const FADE_IN: f64 = 0.35;
+/// How often a resting screen is drawn, in frames a second, while its Christmas lights twinkle: they glow and dim so
+/// slowly that it looks smooth.
+const TWINKLE_RATE: u32 = 10;
 
 thread_local! {
     /// Set by an overlay window when the displays change under it.
@@ -289,6 +293,9 @@ pub struct Screen {
     idle_frames: u32,
     interactive_rate: u32,
     surfaces: Vec<WindowSurface>,
+    decorations: Decorations,
+    /// What the decorations in sight were last worked out from: the windows, whether they are up, and on the main screen.
+    decorated_for: (u64, bool, bool),
     windows_seen: u64,
     windows_changed_at: i64,
     covered: bool,
@@ -330,6 +337,8 @@ impl Screen {
             last_step: 0,
             idle_frames: 0,
             surfaces: Vec::new(),
+            decorations: Decorations::default(),
+            decorated_for: (0, false, false),
             windows_seen: 0,
             windows_changed_at: 0,
             covered: false,
@@ -365,9 +374,22 @@ impl Screen {
         self.last_step = now;
         self.follow(windows, clock, now);
         let cursor = self.cursor();
-        let changed = self.simulation.step(dt, cursor);
+        let mut changed = self.simulation.step(dt, cursor);
+        let decorated_for = (windows.generation, self.simulation.festive().on(), self.simulation.is_main_screen());
+        if decorated_for != self.decorated_for {
+            self.decorated_for = decorated_for;
+            let decorations = self.decorations(windows);
+            changed |= decorations != self.decorations;
+            self.decorations = decorations;
+        }
+        let twinkling = self.simulation.festive() == Festive::Lively && self.decorations != Decorations::default();
         // Nothing to draw and nothing on its way: the frame shown last stays up, as it would, till the snow is stirred.
         if !changed && self.simulation.is_empty() {
+            if twinkling {
+                self.next_due = clock.schedule(now, TWINKLE_RATE);
+                self.idle_frames = 0;
+                return self.draw(gpu, sky, time);
+            }
             self.last_step = 0;
             self.next_due = now + clock.frequency;
             return Ok(false);
@@ -381,12 +403,29 @@ impl Screen {
         self.next_due = clock.schedule(now, rate);
         self.idle_frames = if changed { 0 } else { self.idle_frames + 1 };
         // A still pile only needs a slow refresh for its glints.
-        if !(changed || (self.simulation.has_snow() && self.idle_frames % 2 == 0)) {
+        if !(changed || ((self.simulation.has_snow() || twinkling) && self.idle_frames.is_multiple_of(2))) {
             return Ok(false);
         }
+        self.draw(gpu, sky, time)
+    }
+
+    fn draw(&mut self, gpu: &Gpu, sky: Sky, time: f32) -> Result<bool> {
         let ambient = Ambient { light: sky.daylight, shadow_tint: self.shadow_tint };
-        self.surface.draw(gpu, &self.simulation, ambient, time)?;
+        self.surface.draw(gpu, &self.simulation, &self.decorations, ambient, time)?;
         Ok(true)
+    }
+
+    /// What of the decorations is in sight past the windows.
+    fn decorations(&self, tracker: &Tracker) -> Decorations {
+        if !self.simulation.festive().on() {
+            return Decorations::default();
+        }
+        let (width, height) = (self.simulation.width(), self.simulation.height());
+        let windows = tracker.frames(&self.monitor.rect, self.size);
+        Decorations {
+            lights: festive::cover(festive::lights_area(width, height), &windows),
+            tree: if self.simulation.is_main_screen() { festive::cover(festive::tree_area(width), &windows) } else { None },
+        }
     }
 
     /// Hands the simulation the windows on this display when they changed.

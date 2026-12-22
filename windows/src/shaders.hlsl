@@ -11,6 +11,7 @@ cbuffer Uniforms : register(b0) {
     int heightOffset;
     float4 light;
     float4 shadowTint;
+    float4 festive; // Santa hats on, how much the lights twinkle, opacity of the decorations
     float4 occluders[16]; // MAX_OCCLUDERS in render.rs
 };
 
@@ -20,6 +21,22 @@ float hash(float2 p) {
     p = frac(p * float2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return frac(p.x * p.y);
+}
+
+// A Santa hat on a head of radius 1 around the origin, facing right: distances to its white trim (x) and red cloth (y).
+float2 santaHat(float2 p) {
+    float2 trim = abs(p - float2(0.02, 0.66 + p.x * 0.05)) - float2(0.68, 0.02);
+    float white = length(max(trim, 0.0)) + min(max(trim.x, trim.y), 0.0) - 0.15;
+    // The cone leans back, then its tip folds over and hangs behind the head.
+    float2 q = p - float2(0.0, 0.70);
+    float up = saturate(q.y / 0.86);
+    float middle = -0.34 * up * up;
+    float red = max(abs(q.x - middle) - lerp(0.70, 0.17, pow(up, 0.85)), max(-q.y, q.y - 0.86)) * 0.8;
+    float2 a = float2(-0.32, 0.76), b = float2(-1.02, 0.36);
+    float along = saturate(dot(q - a, b - a) / dot(b - a, b - a));
+    red = min(red, length(q - lerp(a, b, along)) - lerp(0.20, 0.09, along));
+    white = min(white, length(q - float2(-1.08, 0.27)) - 0.19);
+    return float2(white, red);
 }
 
 struct SpriteIn {
@@ -59,6 +76,7 @@ SpriteOut spriteVertex(SpriteIn s) {
     float2 streak = smear > 0.25 ? normalize(travel) * smear * scale : float2(0.0, 0.0);
     // A lump's ragged edge reaches past its nominal size.
     float reach = (s.ball > 0.0 || s.lump > 0.0) ? 1.3 : 1.0;
+    if (s.ball > 2.5 && festive.x > 0.0) reach = 1.9;
     float extent = max(pixels * reach + length(streak), 2.0);
     SpriteOut o;
     float2 center = s.position / viewSize * 2.0 - 1.0;
@@ -141,6 +159,18 @@ float4 spriteFragment(SpriteOut i) : SV_Target {
             float carrot = 1.0 - smoothstep(-aa, aa, noseEdge);
             float ridges = sin(nx * 38.0) * 0.035;
             color = lerp(color, lerp(float3(0.90, 0.28, 0.035), float3(1.0, 0.61, 0.12), saturate(detail.y * 3.0 + 0.8)) + ridges, carrot);
+        }
+        if (i.ball > 2.5 && festive.x > 0.0) {
+            float2 hat = santaHat(detail);
+            float cloth = 1.0 - smoothstep(-aa, aa, hat.y);
+            float trim = 1.0 - smoothstep(-aa, aa, hat.x);
+            float3 red = lerp(float3(0.62, 0.03, 0.07), float3(0.90, 0.13, 0.15), saturate(0.55 + detail.x * 0.35 + (detail.y - 0.9) * 0.4));
+            float worn = max(cloth, trim);
+            float3 hatColor = lerp(red, lerp(float3(0.80, 0.85, 0.92), float3(1.0, 1.0, 1.0), saturate(0.7 - hat.x * 3.0)), trim / max(worn, 0.001));
+            float covered = max(body, worn);
+            // Past the ball's edge only the hat shows, so none of the snow's colour fringes it.
+            color = lerp(color, hatColor, saturate(worn / max(covered, 0.001)));
+            body = covered;
         }
         // A soft bite heals in place without changing the Snowman's snow area.
         if (i.tint.a < 0.0 && i.lump > 0.0) {
@@ -265,6 +295,24 @@ void ploughPaint(inout float4 canvas, float3 color, float distance, float opacit
     canvas = float4(color * alpha + canvas.rgb * (1.0 - alpha), alpha + canvas.a * (1.0 - alpha));
 }
 
+// The same with an edge of a fixed width, for shapes repeated in cells: derivatives jump where one cell meets the next.
+void cellPaint(inout float4 canvas, float3 color, float distance, float opacity) {
+    float alpha = (1.0 - smoothstep(-0.6, 0.6, distance)) * opacity;
+    canvas = float4(color * alpha + canvas.rgb * (1.0 - alpha), alpha + canvas.a * (1.0 - alpha));
+}
+
+// A small red bow around the origin: two loops, two tails and a knot.
+void festiveBow(inout float4 canvas, float2 p, float size) {
+    p /= size;
+    float2 q = float2(abs(p.x), p.y);
+    float tails = ploughLine(q, float2(0.6, -0.5), float2(3.6, -6.4)) - 1.15;
+    cellPaint(canvas, float3(0.66, 0.03, 0.08), tails * size, 1.0);
+    float loops = max(abs(q.y - q.x * 0.12) - (0.9 + q.x * 0.52), q.x - 5.6);
+    loops = max(loops, length(q - float2(3.0, 0.2)) - 3.5);
+    cellPaint(canvas, lerp(float3(0.72, 0.04, 0.09), float3(0.95, 0.17, 0.19), saturate(0.4 + q.y * 0.25)), loops * size, 1.0);
+    cellPaint(canvas, float3(0.80, 0.07, 0.12), (length(p) - 1.6) * size, 1.0);
+}
+
 float4 ploughFragment(PloughOut i) : SV_Target {
     float2 p = i.local;
     float4 color = 0.0;
@@ -302,6 +350,15 @@ float4 ploughFragment(PloughOut i) : SV_Target {
     ploughPaint(color, float3(0.16, 0.18, 0.21), ploughBox(p, float2(78.0, 25.0), float2(14.0, 4.0), 0.0), stripe);
     ploughPaint(color, float3(0.30, 0.33, 0.37), ploughBox(p, float2(68.5, 47.0), float2(2.5, 8.0), 0.8), 1.0);
     ploughPaint(color, float3(0.21, 0.24, 0.28), ploughBox(p, float2(68.5, 55.0), float2(4.0, 1.5), 0.8), 1.0);
+    if (festive.x > 0.0) {
+        // A wreath with a red bow hangs on its side.
+        float2 w = p - float2(28.0, 29.0);
+        float leaves = abs(length(w) - 7.4) - 2.5 - 0.6 * sin(atan2(w.y, w.x) * 13.0);
+        ploughPaint(color, lerp(float3(0.05, 0.27, 0.13), float3(0.16, 0.50, 0.24), saturate(0.5 + (w.y - w.x) * 0.06)), leaves, 1.0);
+        float turn = (floor(atan2(w.y, w.x) * 7.0 / 6.2831853) + 0.5) * 6.2831853 / 7.0;
+        cellPaint(color, float3(0.88, 0.10, 0.13), length(w - float2(cos(turn), sin(turn)) * 7.4) - 1.1, 1.0);
+        festiveBow(color, w - float2(0.0, -8.2), 0.75);
+    }
     // A 1.6 Hz beacon with a warm halo.
     float on = step(0.0, sin(time * 10.053096));
     float glow = exp(-dot(p - float2(36.0, 73.0), p - float2(36.0, 73.0)) / 110.0) * on * 0.34;
@@ -421,6 +478,11 @@ float4 yetiFragment(PloughOut i) : SV_Target {
     ploughPaint(color, fur, yetiLimb(p, float2(23.0, 77.0), frontHand, 8.5), 1.0);
     ploughPaint(color, fur, yetiFur(p, float2(4.0, 106.0), float2(21.0, 19.0)), 1.0);
     ploughPaint(color, float3(0.72, 0.81, 0.86), yetiEllipse(p, float2(10.0, 105.5), float2(15.0, 13.5)), 1.0);
+    if (festive.x > 0.0) {
+        float2 hat = santaHat((p - float2(3.0, 104.5)) / 21.0) * 21.0;
+        ploughPaint(color, lerp(float3(0.62, 0.03, 0.07), float3(0.90, 0.13, 0.15), saturate(0.4 + p.x / 45.0)), hat.y, 1.0);
+        ploughPaint(color, float3(1.0, 1.0, 1.0), hat.x - 0.5 * sin(p.x * 1.4) * sin(p.y * 1.7), 1.0);
+    }
     float blink = 1.0 - smoothstep(0.015, 0.09, abs(fmod(time + 1.35, 5.6) - 2.8));
     float eyeHeight = lerp(2.6, 0.35, blink);
     ploughPaint(color, ink, yetiEllipse(p, float2(3.5, 110.0), float2(2.0, eyeHeight)), 1.0);
@@ -444,5 +506,286 @@ float4 yetiFragment(PloughOut i) : SV_Target {
         question = min(question, length(q - float2(0.0, -8.0)) - 1.3);
         ploughPaint(color, sole, question, smoothstep(0.05, 0.3, pileBottom));
     }
+    return color;
+}
+
+// The decorations below borrow the constants too: origin is the lower left corner of their quad, columnWidth and
+// pileTop its width and height. They glow by themselves, so the hour's light doesn't dim their lamps.
+struct DecorOut {
+    float4 position : SV_Position;
+    float2 local : TEXCOORD0;
+    float2 world : TEXCOORD1;
+};
+
+DecorOut decorVertex(uint id : SV_VertexID) {
+    float2 corner = float2(float(id & 1), float(id >> 1));
+    DecorOut o;
+    o.local = corner * float2(columnWidth, pileTop);
+    o.world = origin + o.local;
+    o.position = float4(o.world / viewSize * 2.0 - 1.0, 0.0, 1.0);
+    return o;
+}
+
+// Windows are in front of every decoration.
+void behindWindows(float2 world) {
+    [loop]
+    for (int k = 0; k < occluderCount; k++) {
+        float4 o = occluders[k];
+        if (world.x >= o.x && world.x < o.z && world.y >= o.y && world.y < o.w) discard;
+    }
+}
+
+float3 lampColor(float index) {
+    float kind = floor(frac(index * 0.2 + 0.01) * 5.0);
+    if (kind < 0.5) return float3(1.00, 0.20, 0.18);
+    if (kind < 1.5) return float3(1.00, 0.76, 0.22);
+    if (kind < 2.5) return float3(0.22, 0.86, 0.38);
+    if (kind < 3.5) return float3(0.30, 0.60, 1.00);
+    return float3(1.00, 0.42, 0.78);
+}
+
+// Each lamp breathes at its own slow pace. The paces are whole turns of the clock's 1000 seconds, so its wrap never shows.
+float lampLevel(float index) {
+    float seed = hash(float2(index * 0.37 + 1.7, index * 0.11 + 5.3));
+    float turns = 90.0 + floor(seed * 170.0);
+    return lerp(1.0, 0.58 + 0.42 * sin(time * 0.0062831853 * turns + seed * 40.0), festive.y);
+}
+
+void glow(inout float4 canvas, float3 color, float strength) {
+    strength = saturate(strength);
+    canvas = float4(color * strength + canvas.rgb * (1.0 - strength), strength + canvas.a * (1.0 - strength));
+}
+
+float4 lightsFragment(DecorOut i) : SV_Target {
+    behindWindows(i.world);
+    float swags = max(1.0, round(columnWidth / 190.0));
+    float swag = columnWidth / swags;
+    float top = pileTop - 3.0;
+    float x = i.local.x;
+    float y = i.local.y;
+    float4 color = 0.0;
+    float u = frac(x / swag);
+    // The cord hangs in even curves between the bows.
+    float hang = 21.0 * 4.0 * u * (1.0 - u);
+    float slope = 21.0 * 4.0 * (1.0 - 2.0 * u) / swag;
+    float cord = abs(y - (top - hang)) / sqrt(1.0 + slope * slope) - 1.0;
+    cellPaint(color, float3(0.06, 0.20, 0.12), cord, 1.0);
+    const float LAMPS = 7.0;
+    float spacing = swag / LAMPS;
+    float nearest = floor(x / spacing);
+    [unroll]
+    for (int k = -1; k <= 1; k++) {
+        float index = nearest + float(k);
+        if (index < 0.0 || index > swags * LAMPS - 0.5) continue;
+        float center = (index + 0.5) * spacing;
+        float v = frac(center / swag);
+        float2 p = float2(x - center, y - (top - 21.0 * 4.0 * v * (1.0 - v)));
+        float level = lampLevel(index);
+        float3 lamp = lampColor(index);
+        float2 fromLamp = p - float2(0.0, -8.5);
+        glow(color, lamp, exp(-dot(fromLamp, fromLamp) / 85.0) * 0.55 * level);
+        cellPaint(color, float3(0.07, 0.23, 0.14), ploughBox(p, float2(0.0, -2.2), float2(2.0, 2.4), 0.7), 1.0);
+        // A teardrop: round near the socket, narrowing to its tip.
+        float2 q = p - float2(0.0, -8.0);
+        float bulb = (length(q / float2(q.y > 0.0 ? 3.7 : lerp(3.7, 2.2, saturate(-q.y / 6.5)), q.y > 0.0 ? 3.8 : 6.6)) - 1.0) * 3.2;
+        cellPaint(color, lerp(lamp * 0.42, lerp(lamp, float3(1.0, 1.0, 1.0), 0.18), level), bulb, 1.0);
+        glow(color, float3(1.0, 1.0, 1.0), exp(-dot(q - float2(-1.0, 1.0), q - float2(-1.0, 1.0)) / 2.6) * (0.25 + 0.6 * level));
+    }
+    float knot = round(x / swag) * swag;
+    festiveBow(color, float2(x - knot, y - (top - 3.0)), 1.35);
+    return color * festive.z;
+}
+
+void present(inout float4 canvas, float2 p, float2 size, float3 paper, float3 ribbon) {
+    float2 center = float2(0.0, size.y);
+    float box = ploughBox(p, center, size, 1.2);
+    cellPaint(canvas, lerp(paper * 0.72, paper, saturate(0.5 + (p.y - p.x) / (size.x + size.y))), box, 1.0);
+    cellPaint(canvas, ribbon, max(abs(p.x) - 1.7, box), 1.0);
+    cellPaint(canvas, paper * 0.88, ploughBox(p, float2(0.0, size.y * 2.0 - 1.2), float2(size.x + 1.3, 2.3), 0.8), 1.0);
+    cellPaint(canvas, ribbon, ploughBox(p, float2(0.0, size.y * 2.0 - 1.2), float2(1.7, 2.3), 0.2), 1.0);
+    float2 q = float2(abs(p.x), p.y - size.y * 2.0 - 1.0);
+    cellPaint(canvas, ribbon * 0.92, abs(yetiEllipse(q, float2(3.4, 1.9), float2(3.0, 1.9))) - 0.8, 1.0);
+}
+
+float4 treeFragment(DecorOut i) : SV_Target {
+    behindWindows(i.world);
+    // The trunk stands in the middle of the quad, on the Ground.
+    float2 p = i.local - float2(columnWidth * 0.5, 0.0);
+    float4 color = 0.0;
+    float2 g = (p - float2(0.0, 92.0)) / float2(62.0, 84.0);
+    glow(color, float3(1.0, 0.78, 0.42), exp(-dot(g, g) * 1.3) * (0.15 + 0.03 * sin(time * 0.0062831853 * 60.0) * festive.y));
+    cellPaint(color, float3(0.31, 0.19, 0.12), ploughBox(p, float2(0.0, 12.0), float2(6.5, 13.0), 1.0), 1.0);
+    // Four tiers of boughs from the lowest up, each hanging over the one below, with snow along its ragged hem.
+    [loop]
+    for (int tier = 0; tier < 4; tier++) {
+        float t = float(tier);
+        float base = 22.0 + t * 34.0;
+        float rise = 66.0 - t * 5.0;
+        float halfWidth = 64.0 - t * 13.5;
+        float up = saturate((p.y - base) / rise);
+        // The hem curves up towards its ends, in soft points.
+        float side = abs(p.x) / halfWidth;
+        float hem = base + side * side * 7.0 + 2.6 * abs(sin(p.x * 0.21 + t * 1.3)) - 2.0;
+        float edge = halfWidth * pow(1.0 - up, 1.18) + 0.8 * sin(p.y * 0.9 + t);
+        float boughs = max((abs(p.x) - edge) * 0.82, hem - p.y);
+        boughs = max(boughs, p.y - base - rise);
+        float3 green = lerp(float3(0.03, 0.22, 0.13), float3(0.12, 0.44, 0.23), saturate(0.32 + up * 0.55 - p.x / halfWidth * 0.32));
+        green *= 0.94 + 0.10 * sin(p.x * 1.3 + p.y * 0.55) * sin(p.y * 0.9 - p.x * 0.4);
+        // The tier above shades the top of this one.
+        green *= lerp(1.0, 0.72, smoothstep(0.35, 0.62, up) * (tier < 3 ? 1.0 : 0.0));
+        cellPaint(color, green * light.rgb, boughs, 1.0);
+        float drift = max(boughs, p.y - hem - 3.4 - 1.6 * sin(p.x * 0.33 + t * 2.1));
+        cellPaint(color, lerp(float3(0.80, 0.87, 0.95), float3(0.98, 0.99, 1.0), saturate((p.y - hem) / 3.5)) * light.rgb, drift, 0.95);
+        // Baubles and lamps in a sagging row across the tier.
+        [loop]
+        for (int k = 0; k < 5; k++) {
+            if (tier == 3 && (k == 0 || k == 4)) continue;
+            float across = (float(k) - 2.0) * 0.32;
+            float2 at = float2(across * halfWidth + (tier % 2 == 0 ? 0.0 : 2.0), base + 13.0 + across * across * 9.0);
+            float index = t * 5.0 + float(k) * 3.0 + 2.0;
+            float3 lamp = lampColor(index);
+            float level = lampLevel(index + 100.0);
+            float2 d = p - at;
+            if ((k + tier) % 2 == 0) {
+                glow(color, lamp, exp(-dot(d, d) / 46.0) * 0.6 * level);
+                cellPaint(color, lerp(lamp * 0.5, lerp(lamp, float3(1.0, 1.0, 1.0), 0.35), level), length(d) - 2.3, 1.0);
+            } else {
+                float3 bauble = (k + tier * 2) % 3 == 0 ? float3(0.93, 0.68, 0.20) : float3(0.80, 0.09, 0.13);
+                float round_ = length(d) - 4.1;
+                cellPaint(color, lerp(bauble * 0.55, bauble, saturate(0.6 + (d.y - d.x) * 0.13)), round_, 1.0);
+                cellPaint(color, float3(1.0, 1.0, 1.0), length(d - float2(-1.4, 1.5)) - 0.9, 0.75);
+            }
+        }
+    }
+    // A gold star on top.
+    float2 s = p - float2(0.0, 178.0);
+    float shine = 0.42 + 0.10 * sin(time * 0.0062831853 * 150.0) * festive.y;
+    glow(color, float3(1.0, 0.84, 0.42), exp(-dot(s, s) / 150.0) * shine);
+    float turn = atan2(s.x, s.y);
+    float ray = abs(frac(turn * 5.0 / 6.2831853 + 0.5) - 0.5) * 6.2831853 / 5.0;
+    float2 folded = length(s) * float2(sin(ray), cos(ray));
+    float star = dot(folded - float2(0.0, 12.0), normalize(float2(9.2, 3.05)));
+    cellPaint(color, lerp(float3(0.95, 0.66, 0.14), float3(1.0, 0.92, 0.56), saturate(0.5 + (s.y - s.x) / 16.0)), star, 1.0);
+    // Tall enough to show over the snow they stand in.
+    present(color, p - float2(-49.0, 0.0), float2(14.0, 17.0), float3(0.80, 0.12, 0.16), float3(1.0, 0.84, 0.42));
+    present(color, p - float2(47.0, 0.0), float2(12.5, 21.0), float3(0.16, 0.42, 0.72), float3(0.95, 0.96, 1.0));
+    present(color, p - float2(-22.0, 0.0), float2(9.5, 14.0), float3(0.17, 0.52, 0.31), float3(0.90, 0.16, 0.18));
+    return color * festive.z;
+}
+
+// Santa borrows origin = the sleigh's runners, pileTop = facing, pileBottom = climb in radians, time = flight seconds.
+PloughOut santaVertex(uint id : SV_VertexID) {
+    float2 corner = float2(float(id & 1), float(id >> 1));
+    PloughOut o;
+    o.local = lerp(float2(-190.0, -42.0), float2(196.0, 74.0), corner);
+    float c = cos(pileBottom), s = sin(pileBottom);
+    float2 turned = float2(c * o.local.x - s * o.local.y, s * o.local.x + c * o.local.y);
+    float2 world = origin + float2(turned.x * pileTop, turned.y);
+    o.position = float4(world / viewSize * 2.0 - 1.0, 0.0, 1.0);
+    return o;
+}
+
+void reindeer(inout float4 canvas, float2 p, float phase, bool lead) {
+    float3 coat = float3(0.52, 0.33, 0.20);
+    float3 dark = float3(0.30, 0.19, 0.13);
+    float gallop = sin(phase);
+    p.y -= gallop * 1.2;
+    [loop]
+    for (int leg = 0; leg < 4; leg++) {
+        bool rear = leg < 2;
+        float swing = sin(phase + (rear ? 2.6 : 0.0) + float(leg % 2) * 0.7);
+        float2 hip = float2(rear ? -8.5 : 8.0, -2.5);
+        float2 knee = hip + float2(swing * 5.0 + (rear ? -1.0 : 2.0), -6.5);
+        float2 hoof = knee + float2(swing * 4.0 - 2.5, -6.0 + abs(swing) * 1.5);
+        float3 shade = coat * (leg % 2 == 0 ? 0.74 : 0.95);
+        cellPaint(canvas, shade, ploughLine(p, hip, knee) - 1.7, 1.0);
+        cellPaint(canvas, shade, ploughLine(p, knee, hoof) - 1.15, 1.0);
+        cellPaint(canvas, dark, length(p - hoof) - 1.5, 1.0);
+    }
+    cellPaint(canvas, float3(0.95, 0.92, 0.88), yetiEllipse(p, float2(-13.0, 3.2), float2(2.8, 2.0)), 1.0);
+    cellPaint(canvas, coat, yetiEllipse(p, float2(0.0, 0.0), float2(13.0, 6.0)), 1.0);
+    cellPaint(canvas, float3(0.80, 0.66, 0.52), yetiEllipse(p, float2(1.0, -3.6), float2(8.5, 2.0)), 0.55);
+    cellPaint(canvas, coat, ploughLine(p, float2(9.0, 2.5), float2(15.5, 12.0)) - 3.3, 1.0);
+    // Antlers behind the ears.
+    float antler = min(ploughLine(p, float2(15.0, 16.0), float2(11.5, 23.5)), ploughLine(p, float2(11.5, 23.5), float2(13.5, 28.0)));
+    antler = min(antler, min(ploughLine(p, float2(13.0, 20.0), float2(8.8, 22.5)), ploughLine(p, float2(16.5, 16.0), float2(18.5, 23.0))));
+    antler = min(antler, ploughLine(p, float2(17.6, 20.0), float2(21.6, 23.5)));
+    cellPaint(canvas, float3(0.78, 0.64, 0.46), antler - 0.75, 1.0);
+    cellPaint(canvas, coat, ploughLine(p, float2(13.5, 14.5), float2(10.0, 16.0)) - 1.2, 1.0);
+    cellPaint(canvas, coat, ploughLine(p, float2(16.0, 13.8), float2(22.0, 11.2)) - 3.0, 1.0);
+    cellPaint(canvas, float3(0.08, 0.06, 0.06), length(p - float2(17.8, 15.0)) - 0.8, 1.0);
+    // A red collar with gold bells.
+    cellPaint(canvas, float3(0.82, 0.10, 0.14), ploughLine(p, float2(9.0, 8.0), float2(15.6, 5.0)) - 1.3, 1.0);
+    cellPaint(canvas, float3(1.0, 0.80, 0.30), length(p - float2(14.6, 4.4)) - 1.5, 1.0);
+    float2 nose = p - float2(24.8, 10.4);
+    if (lead) {
+        glow(canvas, float3(1.0, 0.20, 0.14), exp(-dot(nose, nose) / 60.0) * (0.62 + 0.14 * sin(time * 5.0)));
+        cellPaint(canvas, float3(1.0, 0.16, 0.13), length(nose) - 2.2, 1.0);
+        cellPaint(canvas, float3(1.0, 0.85, 0.80), length(nose - float2(0.5, 0.7)) - 0.6, 1.0);
+    } else {
+        cellPaint(canvas, dark, length(nose) - 1.5, 1.0);
+    }
+}
+
+float4 santaFragment(PloughOut i) : SV_Target {
+    float2 p = i.local;
+    float4 color = 0.0;
+    // Golden sparkles hang in the air behind the runners and go out one by one.
+    float2 cell = floor(float2(p.x + time * 165.0, p.y) / 11.0);
+    float2 inCell = frac(float2(p.x + time * 165.0, p.y) / 11.0) - 0.5;
+    float seed = hash(cell * 0.173 + 3.1);
+    float2 jitter = float2(frac(seed * 7.3), frac(seed * 13.7)) * 0.5 - 0.25;
+    float behind = saturate((-p.x - 26.0) / 160.0);
+    float spread = 1.0 - smoothstep(0.35, 1.0, abs(p.y - 8.0) / (9.0 + behind * 22.0));
+    float there = step(0.52, seed) * step(26.0, -p.x) * spread * pow(1.0 - behind, 1.3);
+    float2 d = (inCell - jitter) * 11.0;
+    float blink = 0.55 + 0.45 * sin(time * 9.0 + seed * 60.0);
+    float sparkle = exp(-dot(d, d) / 1.6) + 0.55 * exp(-abs(d.x) * 1.1 - d.y * d.y * 5.0) + 0.55 * exp(-abs(d.y) * 1.1 - d.x * d.x * 5.0);
+    glow(color, lerp(float3(1.0, 0.76, 0.30), float3(1.0, 0.96, 0.82), blink), sparkle * there * blink);
+    // Reins run from Santa's hands along the team.
+    float reins = min(ploughLine(p, float2(12.0, 25.0), float2(58.0, 17.0)), ploughLine(p, float2(58.0, 17.0), float2(166.0, 19.0)));
+    ploughPaint(color, float3(0.36, 0.20, 0.12), reins - 0.55, 1.0);
+    // No two reindeer overlap, so each pixel looks at the one it could belong to.
+    float place = clamp(floor((p.x - 35.5) / 49.0), 0.0, 2.0);
+    if (p.x > 34.0) reindeer(color, p - float2(58.0 + place * 49.0, 14.0 + place), time * 11.0 + place * 1.8, place > 1.5);
+    // The sack of presents, then Santa, then the sleigh around them.
+    ploughPaint(color, float3(0.86, 0.18, 0.22), ploughBox(p, float2(-27.0, 38.0), float2(5.0, 5.5), 1.0), 1.0);
+    ploughPaint(color, float3(1.0, 0.86, 0.45), max(abs(p.x + 27.0) - 0.9, abs(p.y - 38.0) - 5.5), 1.0);
+    ploughPaint(color, float3(0.22, 0.55, 0.36), ploughBox(p, float2(-17.0, 39.0), float2(4.0, 6.0), 1.0), 1.0);
+    ploughPaint(color, float3(0.53, 0.36, 0.22), yetiEllipse(p, float2(-22.0, 25.0), float2(14.0, 14.0)), 1.0);
+    ploughPaint(color, float3(0.40, 0.26, 0.15), ploughLine(p, float2(-32.0, 34.0), float2(-12.0, 34.0)) - 1.5, 0.9);
+    float3 coat = lerp(float3(0.66, 0.05, 0.09), float3(0.90, 0.15, 0.17), saturate((p.y - 14.0) / 24.0));
+    ploughPaint(color, coat, yetiEllipse(p, float2(0.0, 23.0), float2(11.0, 13.0)), 1.0);
+    ploughPaint(color, coat * 0.9, ploughLine(p, float2(1.5, 28.0), float2(11.0, 24.5)) - 3.4, 1.0);
+    ploughPaint(color, float3(1.0, 1.0, 1.0), ploughLine(p, float2(9.4, 27.2), float2(8.8, 23.0)) - 1.5, 1.0);
+    ploughPaint(color, float3(0.10, 0.12, 0.14), length(p - float2(12.6, 24.6)) - 2.6, 1.0);
+    float2 head = p - float2(2.5, 40.0);
+    ploughPaint(color, float3(0.98, 0.80, 0.68), length(head) - 7.4, 1.0);
+    ploughPaint(color, float3(1.0, 1.0, 1.0), min(yetiEllipse(head, float2(0.8, -6.0), float2(7.4, 6.6)), yetiEllipse(head, float2(-4.6, -1.5), float2(3.6, 5.5))), 1.0);
+    ploughPaint(color, float3(1.0, 1.0, 1.0), yetiEllipse(head, float2(4.6, -2.6), float2(3.9, 1.6)), 1.0);
+    ploughPaint(color, float3(0.96, 0.58, 0.50), length(head - float2(6.9, -0.4)) - 1.7, 1.0);
+    ploughPaint(color, float3(0.13, 0.13, 0.17), length(head - float2(3.8, 2.0)) - 0.85, 1.0);
+    float2 hat = santaHat(head / 8.0) * 8.0;
+    ploughPaint(color, float3(0.86, 0.11, 0.15), hat.y, 1.0);
+    ploughPaint(color, float3(1.0, 1.0, 1.0), hat.x, 1.0);
+    // The sleigh's side sweeps up to a high back and a curled front.
+    float s = saturate((p.x + 38.0) / 60.0);
+    float rim = 17.0 + 15.0 * pow(1.0 - s, 2.6) + 6.0 * pow(s, 5.0);
+    float belly = 5.5 + 9.0 * pow(abs(s * 2.0 - 1.0), 5.0);
+    float side = max(max(-38.0 - p.x, p.x - 22.0), max(belly - p.y, p.y - rim));
+    ploughPaint(color, lerp(float3(0.52, 0.03, 0.08), float3(0.84, 0.12, 0.16), saturate((p.y - 4.0) / 20.0)), side, 1.0);
+    ploughPaint(color, float3(1.0, 0.80, 0.34), max(abs(p.y - rim) - 1.3, max(-39.0 - p.x, p.x - 23.0)), 1.0);
+    float2 swirl = p - float2(-9.0, 12.0);
+    ploughPaint(color, float3(1.0, 0.80, 0.34), abs(length(swirl) - 3.4) - 0.6, 0.9);
+    ploughPaint(color, float3(1.0, 0.80, 0.34), min(ploughLine(swirl, float2(5.5, 0.0), float2(14.0, 0.8)), ploughLine(swirl, float2(-5.5, 0.0), float2(-15.0, 1.6))) - 0.6, 0.9);
+    // Gold runners curl up in front.
+    float3 gold = float3(0.93, 0.70, 0.26);
+    ploughPaint(color, gold * 0.8, min(ploughLine(p, float2(-22.0, 0.0), float2(-20.0, 7.0)), ploughLine(p, float2(8.0, 0.0), float2(6.0, 7.0))) - 0.9, 1.0);
+    float runner = ploughLine(p, float2(-38.0, 0.0), float2(22.0, 0.0));
+    float2 curl = p - float2(22.0, 6.5);
+    runner = min(runner, max(abs(length(curl) - 6.5), -curl.x - max(curl.y - 3.0, 0.0) * 2.0));
+    ploughPaint(color, gold, runner - 1.2, 1.0);
+    // The night dims him a little, as it does the snow.
+    color.rgb *= lerp(float3(1.0, 1.0, 1.0), light.rgb, 0.5);
     return color;
 }

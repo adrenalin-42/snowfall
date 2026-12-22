@@ -188,6 +188,17 @@ impl Tracker {
         surfaces
     }
 
+    /// Every window's frame on one display, front to back, with `area` and `size` as for [`Tracker::surfaces`].
+    pub fn frames(&self, area: &RECT, size: (u32, u32)) -> Vec<Rect> {
+        let screen = Rect { x: 0.0, y: 0.0, width: size.0 as f32, height: size.1 as f32 };
+        let fills = |frame: &Rect| frame.width * frame.height >= screen.width * screen.height * 0.9;
+        self.windows
+            .iter()
+            .filter_map(|window| local_frame(&window.rect, area, size).filter(|frame| !(window.cover_only && fills(frame))))
+            .filter(|frame| intersects(frame, &screen))
+            .collect()
+    }
+
     /// The full-screen window covering the display with these bounds, if any: the frontmost window on it,
     /// looking past small always-on-top ones and the shell's switchers and flyouts, fills it entirely. A maximized
     /// window counts only when the shell also sees a full-screen app, since it fills the display too wherever the

@@ -2755,3 +2755,104 @@ fn snowplough_leaves_held_falling_and_ledge_snow_play_untouched() {
         assert_eq!(play.snowmen[0].circles(), man.circles());
     }
 }
+
+#[test]
+fn christmas_runs_from_december_through_the_seventh_of_january() {
+    use crate::festive::in_season;
+
+    for (month, day, expected) in [(11, 30, false), (12, 1, true), (12, 31, true), (1, 1, true), (1, 7, true), (1, 8, false), (7, 24, false)] {
+        assert_eq!(in_season(month, day), expected, "{day}.{month}");
+    }
+}
+
+#[test]
+fn windows_hide_decorations_only_when_nothing_shows_past_them() {
+    use crate::festive::{cover, lights_area, tree_area};
+
+    let window = |x: f32, y: f32, width: f32, height: f32| Rect { x, y, width, height };
+    let lights = lights_area(1280.0, 800.0);
+    assert_eq!(cover(lights, &[]), Some(vec![]));
+    assert_eq!(cover(lights, &[window(100.0, 100.0, 600.0, 500.0)]), Some(vec![]), "a window below the lights is not in front of them");
+    assert_eq!(cover(lights, &[window(100.0, 100.0, 600.0, 680.0)]), Some(vec![[100.0, 100.0, 700.0, 780.0]]));
+    assert_eq!(cover(lights, &[window(0.0, 0.0, 1280.0, 800.0)]), None, "a maximized window hides them all");
+    let halves = [window(640.0, 0.0, 640.0, 800.0), window(0.0, 0.0, 640.0, 800.0)];
+    assert_eq!(cover(lights, &halves), None, "so do two windows snapped side by side");
+    assert_eq!(cover(lights, &halves[..1]).unwrap().len(), 1);
+    let tree = tree_area(1280.0);
+    assert!(tree.min_x() > 0.0 && tree.max_x() < 1280.0);
+    assert_eq!(cover(tree, &halves[..1]), None);
+    assert_eq!(cover(tree, &halves[1..]), Some(vec![]));
+}
+
+#[test]
+fn santa_crosses_the_whole_sky_once_when_sent_and_then_the_screen_rests() {
+    for seed in 1..12 {
+        let mut simulation = bare_play();
+        simulation.step(DT, AWAY);
+        simulation.seed_random(seed);
+        assert!(simulation.is_empty());
+        simulation.send_santa();
+        let start = *simulation.santa().unwrap();
+        assert!(start.x < -150.0 || start.x > 1430.0, "he comes in from off the screen");
+        simulation.send_santa();
+        assert_eq!(simulation.santa().unwrap().x, start.x, "one Santa at a time");
+        let mut last = start;
+        let mut frames = 0;
+        while let Some(santa) = simulation.santa().copied() {
+            assert!(!simulation.is_empty());
+            assert!(santa.y > 400.0 && santa.y < 800.0 - 80.0, "he stays in the sky and on the screen");
+            assert_eq!(santa.direction, start.direction);
+            last = santa;
+            assert!(simulation.step(DT, AWAY), "every frame of the flight is drawn, and one more after it");
+            if simulation.santa().is_some() {
+                assert_eq!(simulation.pace(), Pace::Lively);
+            }
+            frames += 1;
+            assert!(frames < 30 * 60);
+        }
+        assert!((last.x - start.x).abs() > 1280.0 + 300.0);
+        assert!(!simulation.step(DT, AWAY));
+        assert!(simulation.is_empty());
+    }
+}
+
+#[test]
+fn santa_only_flies_by_himself_while_lively_decorations_are_up_on_the_main_screen() {
+    use crate::festive::Festive;
+
+    let flights = |festive: Festive, main: bool| {
+        let mut simulation = bare_play();
+        // A small seed's first numbers are all close to zero, which would make for one very long wait.
+        simulation.seed_random(0x9E37_79B9_7F4A_7C15);
+        simulation.set_main_screen(main);
+        simulation.set_festive(festive);
+        let mut flights = 0;
+        let mut flying = false;
+        for _ in 0..6 * 60 * 60 * 20 {
+            simulation.step(0.05, AWAY);
+            flights += usize::from(simulation.santa().is_some() && !flying);
+            flying = simulation.santa().is_some();
+        }
+        flights
+    };
+    assert_eq!(flights(Festive::Off, true), 0);
+    assert_eq!(flights(Festive::Still, true), 0);
+    assert_eq!(flights(Festive::Lively, false), 0);
+    let count = flights(Festive::Lively, true);
+    assert!((4..=24).contains(&count), "about one flight in half an hour, not {count} in six hours");
+}
+
+#[test]
+fn putting_the_decorations_up_or_down_redraws_a_resting_screen_once() {
+    use crate::festive::Festive;
+
+    let mut simulation = bare_play();
+    simulation.step(DT, AWAY);
+    assert!(!simulation.step(DT, AWAY));
+    for festive in [Festive::Still, Festive::Off] {
+        simulation.set_festive(festive);
+        assert!(simulation.step(DT, AWAY));
+        assert!(!simulation.step(DT, AWAY));
+        assert!(simulation.is_empty(), "decorations are not snow");
+    }
+}

@@ -32,6 +32,12 @@ fn hour() -> f32 {
     now.wHour as f32 + now.wMinute as f32 / 60.0
 }
 
+/// The local month and day, both from 1.
+pub fn today() -> (u16, u16) {
+    let now = unsafe { GetLocalTime() };
+    (now.wMonth, now.wDay)
+}
+
 /// How much of full daylight there is at this local hour: none at night, all of it from mid-morning to late afternoon.
 fn daylight_share(hour: f32) -> f32 {
     smoothstep(6.0, 8.5, hour) * (1.0 - smoothstep(17.5, 20.5, hour))

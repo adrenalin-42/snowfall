@@ -44,6 +44,19 @@ impl Opacity {
     }
 }
 
+/// When the Christmas decorations are up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decorations {
+    /// By themselves, from December into the first week of January.
+    InSeason,
+    Always,
+    Off,
+}
+
+impl Decorations {
+    pub const ALL: [Self; 3] = [Self::InSeason, Self::Always, Self::Off];
+}
+
 /// The app settings, shared by the tray menu and settings window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -52,6 +65,7 @@ pub struct Settings {
     /// The screens the person turned snow off on, by their stable identity. Every other screen gets snow.
     pub screens_off: BTreeSet<String>,
     pub opacity: Opacity,
+    pub decorations: Decorations,
     pub snowballs: bool,
     pub plough_taskbar: bool,
     pub melt: bool,
@@ -73,6 +87,7 @@ impl Default for Settings {
             wind: Wind::None,
             screens_off: BTreeSet::new(),
             opacity: Opacity(100),
+            decorations: Decorations::InSeason,
             snowballs: true,
             plough_taskbar: true,
             melt: true,
@@ -96,6 +111,7 @@ pub enum Change {
     /// Turns snow on one screen, by its stable identity, on or off.
     Screen(String, bool),
     Opacity(Opacity),
+    Decorations(Decorations),
     Snowballs(bool),
     PloughTaskbar(bool),
     Melt(bool),
@@ -121,6 +137,7 @@ impl Settings {
                 self.screens_off.insert(screen.clone());
             }
             Change::Opacity(opacity) => self.opacity = opacity,
+            Change::Decorations(decorations) => self.decorations = decorations,
             Change::Snowballs(on) => self.snowballs = on,
             Change::PloughTaskbar(on) => self.plough_taskbar = on,
             Change::Melt(on) => self.melt = on,
@@ -151,6 +168,11 @@ impl Settings {
                 .map(|text| text.split('\n').filter(|screen| !screen.is_empty()).map(str::to_owned).collect())
                 .unwrap_or(defaults.screens_off),
             opacity: store.number("opacity").and_then(|percent| Opacity::ALL.into_iter().find(|o| o.0 as u32 == percent)).unwrap_or(defaults.opacity),
+            decorations: match store.number("decorations") {
+                Some(1) => Decorations::Always,
+                Some(2) => Decorations::Off,
+                _ => Decorations::InSeason,
+            },
             snowballs: flag("snowballs", defaults.snowballs),
             plough_taskbar: flag("ploughTaskbar", defaults.plough_taskbar),
             melt: flag("melt", defaults.melt),
@@ -174,6 +196,14 @@ impl Settings {
         store.set_number("wind", wind_code(self.wind));
         store.set_text("screensOff", &self.screens_off.iter().cloned().collect::<Vec<_>>().join("\n"));
         store.set_number("opacity", self.opacity.0 as u32);
+        store.set_number(
+            "decorations",
+            match self.decorations {
+                Decorations::InSeason => 0,
+                Decorations::Always => 1,
+                Decorations::Off => 2,
+            },
+        );
         store.set_number("snowballs", self.snowballs as u32);
         store.set_number("ploughTaskbar", self.plough_taskbar as u32);
         store.set_number("melt", self.melt as u32);
@@ -269,6 +299,7 @@ mod tests {
         assert_eq!(settings.wind, Wind::None);
         assert!(settings.screens_off.is_empty(), "every screen gets snow");
         assert_eq!(settings.opacity.percent(), 100);
+        assert_eq!(settings.decorations, Decorations::InSeason);
         assert!(settings.snowballs);
         assert!(settings.plough_taskbar);
         assert!(settings.melt);
@@ -293,6 +324,7 @@ mod tests {
             wind: Wind::StrongLeft,
             screens_off: ["\\\\?\\DISPLAY#A".to_owned(), "\\\\?\\DISPLAY#B".to_owned()].into(),
             opacity: Opacity(40),
+            decorations: Decorations::Off,
             snowballs: false,
             plough_taskbar: false,
             melt: false,
@@ -317,10 +349,23 @@ mod tests {
         store.set_number("level", 9);
         store.set_number("wind", 77);
         store.set_number("opacity", 55);
+        store.set_number("decorations", 7);
         let settings = Settings::load(&store);
         assert_eq!(settings.level, Level::Snow);
         assert_eq!(settings.wind, Wind::None);
+        assert_eq!(settings.decorations, Decorations::InSeason);
         assert_eq!(settings.opacity.percent(), 100);
+    }
+
+    #[test]
+    fn every_choice_of_decorations_is_remembered() {
+        for decorations in Decorations::ALL {
+            let mut settings = Settings::default();
+            settings.apply(&Change::Decorations(decorations));
+            let mut store = MemoryStore::default();
+            settings.save(&mut store);
+            assert_eq!(Settings::load(&store).decorations, decorations);
+        }
     }
 
     #[test]

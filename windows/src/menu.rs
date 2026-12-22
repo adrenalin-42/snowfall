@@ -1,6 +1,6 @@
 //! The tray menu as plain data: a projection of the settings, drawn by the tray and tested without Windows.
 
-use crate::settings::{Change, Level, Opacity, Settings, Wind};
+use crate::settings::{Change, Decorations, Level, Opacity, Settings, Wind};
 use crate::strings::{Language, Strings};
 
 /// What choosing a menu item does.
@@ -11,6 +11,7 @@ pub enum Action {
     ClearSnow,
     SendSnowplough,
     SendYeti,
+    SendSanta,
     CheckForUpdates,
     Quit,
 }
@@ -68,9 +69,11 @@ pub fn build(settings: &Settings, context: &Context) -> Vec<Item> {
         submenu(text.wind, true, choices(&Wind::ALL, settings.wind, |wind| wind_label(text, wind), Change::Wind)),
         submenu(text.screens, true, screens(settings, context, text)),
         submenu(text.opacity, true, choices(&Opacity::ALL, settings.opacity, |o| format!("{}%", o.percent()), Change::Opacity)),
+        submenu(text.decorations, true, choices(&Decorations::ALL, settings.decorations, |d| decorations_label(text, d), Change::Decorations)),
         command(text.clear_snow, Action::ClearSnow, true),
         command(text.send_snowplough, Action::SendSnowplough, true),
         command(text.send_yeti, Action::SendYeti, true),
+        command(text.send_santa, Action::SendSanta, true),
         Item::Separator,
         toggle(text.behind_windows, behind, Change::BehindWindows, true),
         toggle(text.keep_windows_clear, settings.keep_windows_clear, Change::KeepWindowsClear, true),
@@ -144,6 +147,15 @@ fn level_label(text: &Strings, level: Level) -> String {
     .to_owned()
 }
 
+fn decorations_label(text: &Strings, decorations: Decorations) -> String {
+    match decorations {
+        Decorations::InSeason => text.in_season,
+        Decorations::Always => text.always,
+        Decorations::Off => text.off,
+    }
+    .to_owned()
+}
+
 fn wind_label(text: &Strings, wind: Wind) -> String {
     match wind {
         Wind::None => text.no_wind,
@@ -205,9 +217,11 @@ mod tests {
                 "Wind",
                 "Screens",
                 "Opacity",
+                "Christmas decorations",
                 "Clear snow",
                 "Send snowplough",
                 "Send yeti",
+                "Send Santa",
                 "Behind windows",
                 "Keep windows clear",
                 "Snowballs",
@@ -232,6 +246,8 @@ mod tests {
         assert!(labels.contains(&"Чистить панель задач"));
         assert!(labels.contains(&"Вызвать снегоочиститель"));
         assert!(labels.contains(&"Позвать йети"));
+        assert!(labels.contains(&"Рождественские украшения"));
+        assert!(labels.contains(&"Позвать Санту"));
         assert_eq!(labels[0], "Открыть Snowfall…");
         assert_eq!(labels.last(), Some(&"Выход"));
         assert!(labels.iter().all(|label| !label.contains("Quit")));
@@ -257,7 +273,7 @@ mod tests {
     fn exactly_one_choice_is_checked_in_each_set() {
         let settings = Settings { level: Level::HeavySnow, wind: Wind::StrongRight, ..Settings::default() };
         let menu = build(&settings, &context(Language::English));
-        for name in ["Snowfall", "Wind", "Opacity"] {
+        for name in ["Snowfall", "Wind", "Opacity", "Christmas decorations"] {
             let Item::Submenu { items, .. } = find(&menu, name) else { panic!() };
             let checked: Vec<_> = items.iter().filter(|item| state(item).0).collect();
             assert_eq!(checked.len(), 1, "{name}");
@@ -300,6 +316,19 @@ mod tests {
             assert_eq!(action, &Action::SendYeti);
             assert_eq!(state(item), (false, true));
             assert!(!radio);
+        }
+    }
+
+    #[test]
+    fn santa_can_be_sent_and_the_decorations_chosen_in_both_languages() {
+        for language in [Language::English, Language::Russian] {
+            let text = language.strings();
+            let settings = Settings { decorations: Decorations::Always, ..Settings::default() };
+            let menu = build(&settings, &context(language));
+            let Item::Command { action, .. } = find(&menu, text.send_santa) else { panic!() };
+            assert_eq!(action, &Action::SendSanta);
+            assert!(state(find(&menu, text.always)).0);
+            assert!(!state(find(&menu, text.in_season)).0);
         }
     }
 

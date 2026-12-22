@@ -359,6 +359,11 @@ pub(crate) fn choose(window: HWND, action: Action) {
                 send(app, Command::SendYeti);
             }
         }),
+        Action::SendSanta => APP.with_borrow(|app| {
+            if let Some(app) = app {
+                send(app, Command::SendSanta);
+            }
+        }),
         Action::ClearSnow => APP.with_borrow(|app| {
             if let Some(app) = app {
                 send(app, Command::ClearSnow(!animations_enabled()));
@@ -400,7 +405,7 @@ fn refresh_settings_window() {
 }
 
 /// The "Animation effects" setting: off means the person prefers less motion.
-fn animations_enabled() -> bool {
+pub(crate) fn animations_enabled() -> bool {
     let mut enabled = windows::core::BOOL(1);
     let result = unsafe {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut enabled).cast::<c_void>()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))

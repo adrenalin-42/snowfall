@@ -1,3 +1,4 @@
+use std::ffi::CStr;
 use std::mem::{offset_of, size_of};
 
 use windows::Win32::Foundation::{HMODULE, HWND};
@@ -22,6 +23,7 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::core::{Error, Interface, PCSTR, Result, s};
 use windows_numerics::Matrix3x2;
 
+use snowfall_core::festive::{self, Festive};
 use snowfall_core::simulation::{COLUMN_WIDTH, SnowSimulation, Sprite};
 
 const SHADERS: &str = include_str!("shaders.hlsl");
@@ -58,16 +60,30 @@ struct Uniforms {
     height_offset: i32,
     light: [f32; 4],
     shadow_tint: [f32; 4],
+    /// Santa hats on, how much the lights twinkle, and the decorations' opacity.
+    festive: [f32; 4],
     occluders: [[f32; 4]; MAX_OCCLUDERS],
 }
 
-const _: () = assert!(offset_of!(Uniforms, light) == 48 && offset_of!(Uniforms, occluders) == 80 && size_of::<Uniforms>() % 16 == 0);
+const _: () = assert!(
+    offset_of!(Uniforms, light) == 48
+        && offset_of!(Uniforms, festive) == 80
+        && offset_of!(Uniforms, occluders) == 96
+        && size_of::<Uniforms>() % 16 == 0
+);
 
 /// The light the snow is drawn in.
 #[derive(Clone, Copy)]
 pub struct Ambient {
     pub light: [f32; 3],
     pub shadow_tint: [f32; 4],
+}
+
+/// The Christmas decorations in sight on a screen, each with the windows in front of it.
+#[derive(Default, PartialEq)]
+pub struct Decorations {
+    pub lights: Option<Vec<[f32; 4]>>,
+    pub tree: Option<Vec<[f32; 4]>>,
 }
 
 pub struct Gpu {
@@ -84,6 +100,11 @@ pub struct Gpu {
     plough_fragment: ID3D11PixelShader,
     yeti_vertex: ID3D11VertexShader,
     yeti_fragment: ID3D11PixelShader,
+    decor_vertex: ID3D11VertexShader,
+    lights_fragment: ID3D11PixelShader,
+    tree_fragment: ID3D11PixelShader,
+    santa_vertex: ID3D11VertexShader,
+    santa_fragment: ID3D11PixelShader,
     blend: ID3D11BlendState,
     raster: ID3D11RasterizerState,
     uniforms: ID3D11Buffer,
@@ -115,16 +136,24 @@ impl Gpu {
             let factory: IDXGIFactory2 = adapter.GetParent()?;
             let composition: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
 
-            let sprite_code = compile(s!("spriteVertex"), s!("vs_4_0"))?;
-            let pile_code = compile(s!("pileVertex"), s!("vs_4_0"))?;
+            let (
+                [sprite_vertex, pile_vertex, plough_vertex, yeti_vertex, decor_vertex, santa_vertex],
+                [sprite_fragment, pile_fragment, plough_fragment, yeti_fragment, lights_fragment, tree_fragment, santa_fragment],
+            ) = compile_all()?;
+            let sprite_code = sprite_vertex;
             let sprite_vertex = vertex_shader(&device, &sprite_code)?;
-            let pile_vertex = vertex_shader(&device, &pile_code)?;
-            let sprite_fragment = pixel_shader(&device, &compile(s!("spriteFragment"), s!("ps_4_0"))?)?;
-            let pile_fragment = pixel_shader(&device, &compile(s!("pileFragment"), s!("ps_4_0"))?)?;
-            let plough_vertex = vertex_shader(&device, &compile(s!("ploughVertex"), s!("vs_4_0"))?)?;
-            let plough_fragment = pixel_shader(&device, &compile(s!("ploughFragment"), s!("ps_4_0"))?)?;
-            let yeti_vertex = vertex_shader(&device, &compile(s!("yetiVertex"), s!("vs_4_0"))?)?;
-            let yeti_fragment = pixel_shader(&device, &compile(s!("yetiFragment"), s!("ps_4_0"))?)?;
+            let pile_vertex = vertex_shader(&device, &pile_vertex)?;
+            let plough_vertex = vertex_shader(&device, &plough_vertex)?;
+            let yeti_vertex = vertex_shader(&device, &yeti_vertex)?;
+            let decor_vertex = vertex_shader(&device, &decor_vertex)?;
+            let santa_vertex = vertex_shader(&device, &santa_vertex)?;
+            let sprite_fragment = pixel_shader(&device, &sprite_fragment)?;
+            let pile_fragment = pixel_shader(&device, &pile_fragment)?;
+            let plough_fragment = pixel_shader(&device, &plough_fragment)?;
+            let yeti_fragment = pixel_shader(&device, &yeti_fragment)?;
+            let lights_fragment = pixel_shader(&device, &lights_fragment)?;
+            let tree_fragment = pixel_shader(&device, &tree_fragment)?;
+            let santa_fragment = pixel_shader(&device, &santa_fragment)?;
 
             let element = |name: PCSTR, format: DXGI_FORMAT, offset: u32| D3D11_INPUT_ELEMENT_DESC {
                 SemanticName: name,
@@ -148,7 +177,7 @@ impl Gpu {
                 element(s!("ANGLE"), DXGI_FORMAT_R32_FLOAT, 52),
             ];
             let mut sprite_layout = None;
-            device.CreateInputLayout(&elements, blob_bytes(&sprite_code), Some(&mut sprite_layout))?;
+            device.CreateInputLayout(&elements, &sprite_code, Some(&mut sprite_layout))?;
 
             let target = D3D11_RENDER_TARGET_BLEND_DESC {
                 BlendEnable: true.into(),
@@ -185,6 +214,11 @@ impl Gpu {
                 plough_fragment,
                 yeti_vertex,
                 yeti_fragment,
+                decor_vertex,
+                lights_fragment,
+                tree_fragment,
+                santa_vertex,
+                santa_fragment,
                 blend: blend.ok_or_else(Error::empty)?,
                 raster: raster.ok_or_else(Error::empty)?,
                 uniforms,
@@ -287,7 +321,7 @@ impl Surface {
         }
     }
 
-    pub fn draw(&mut self, gpu: &Gpu, simulation: &SnowSimulation, ambient: Ambient, time: f32) -> Result<()> {
+    pub fn draw(&mut self, gpu: &Gpu, simulation: &SnowSimulation, decorations: &Decorations, ambient: Ambient, time: f32) -> Result<()> {
         self.reserve(gpu, simulation.sprite_count() + simulation.snowballs().len() + simulation.snowmen().len() * 3, simulation.column_count())?;
         let (Some(sprite_buffer), Some((height_buffer, height_view))) = (&self.sprites, &self.heights) else {
             return Ok(());
@@ -340,9 +374,46 @@ impl Surface {
                 height_offset: 0,
                 light: [ambient.light[0], ambient.light[1], ambient.light[2], 1.0],
                 shadow_tint: ambient.shadow_tint,
+                festive: [
+                    f32::from(u8::from(simulation.festive().on())),
+                    f32::from(u8::from(simulation.festive() == Festive::Lively)),
+                    simulation.opacity(),
+                    0.0,
+                ],
                 occluders: [[0.0; 4]; MAX_OCCLUDERS],
             };
 
+            // The decorations and Santa are the farthest away: the snow falls and lies in front of them.
+            for (area, windows, fragment) in [
+                (festive::lights_area(simulation.width(), simulation.height()), &decorations.lights, &gpu.lights_fragment),
+                (festive::tree_area(simulation.width()), &decorations.tree, &gpu.tree_fragment),
+            ] {
+                let Some(windows) = windows else { continue };
+                let occluders = windows.len().min(MAX_OCCLUDERS);
+                let mut uniforms = uniforms;
+                uniforms.origin = [area.x, area.y];
+                uniforms.column_width = area.width;
+                uniforms.pile_top = area.height;
+                uniforms.occluder_count = occluders as i32;
+                uniforms.occluders[..occluders].copy_from_slice(&windows[..occluders]);
+                gpu.write(&gpu.uniforms, &uniforms)?;
+                context.IASetInputLayout(None);
+                context.VSSetShader(&gpu.decor_vertex, None);
+                context.PSSetShader(fragment, None);
+                context.Draw(4, 0);
+            }
+            if let Some(santa) = simulation.santa() {
+                let mut uniforms = uniforms;
+                uniforms.origin = [santa.x, santa.y];
+                uniforms.pile_top = santa.direction;
+                uniforms.pile_bottom = santa.climb;
+                uniforms.time = santa.elapsed;
+                gpu.write(&gpu.uniforms, &uniforms)?;
+                context.IASetInputLayout(None);
+                context.VSSetShader(&gpu.santa_vertex, None);
+                context.PSSetShader(&gpu.santa_fragment, None);
+                context.Draw(4, 0);
+            }
             if !piles.is_empty() {
                 context.IASetInputLayout(None);
                 context.VSSetShader(&gpu.pile_vertex, None);
@@ -458,7 +529,26 @@ impl Surface {
     }
 }
 
-fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
+const VERTEX_SHADERS: [&CStr; 6] = [c"spriteVertex", c"pileVertex", c"ploughVertex", c"yetiVertex", c"decorVertex", c"santaVertex"];
+const PIXEL_SHADERS: [&CStr; 7] =
+    [c"spriteFragment", c"pileFragment", c"ploughFragment", c"yetiFragment", c"lightsFragment", c"treeFragment", c"santaFragment"];
+
+/// Compiles every shader at once, each on a thread of its own: one by one they would hold the first snow back.
+fn compile_all() -> Result<([Vec<u8>; VERTEX_SHADERS.len()], [Vec<u8>; PIXEL_SHADERS.len()])> {
+    std::thread::scope(|scope| {
+        let vertex = VERTEX_SHADERS.map(|entry| scope.spawn(move || compile(entry, c"vs_4_0")));
+        let pixel = PIXEL_SHADERS.map(|entry| scope.spawn(move || compile(entry, c"ps_4_0")));
+        // A panic in the compiler's thread is a failure like any other: the snow thread reports it.
+        let code = |thread: std::thread::ScopedJoinHandle<'_, Result<Vec<u8>>>| thread.join().unwrap_or_else(|_| Err(Error::empty()));
+        let (mut vertex_code, mut pixel_code) = (VERTEX_SHADERS.map(|_| Vec::new()), PIXEL_SHADERS.map(|_| Vec::new()));
+        for (slot, thread) in vertex_code.iter_mut().zip(vertex).chain(pixel_code.iter_mut().zip(pixel)) {
+            *slot = code(thread)?;
+        }
+        Ok((vertex_code, pixel_code))
+    })
+}
+
+fn compile(entry: &CStr, target: &CStr) -> Result<Vec<u8>> {
     let mut code = None;
     let mut errors = None;
     let result = unsafe {
@@ -468,8 +558,8 @@ fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
             s!("shaders.hlsl"),
             None,
             None,
-            entry,
-            target,
+            PCSTR(entry.as_ptr().cast()),
+            PCSTR(target.as_ptr().cast()),
             D3DCOMPILE_OPTIMIZATION_LEVEL3,
             0,
             &mut code,
@@ -480,7 +570,7 @@ fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
         let message = errors.as_ref().map(|blob| String::from_utf8_lossy(blob_bytes(blob)).into_owned()).unwrap_or_default();
         return Err(Error::new(error.code(), message));
     }
-    code.ok_or_else(Error::empty)
+    code.map(|blob| blob_bytes(&blob).to_vec()).ok_or_else(Error::empty)
 }
 
 #[cfg(test)]
@@ -489,18 +579,7 @@ mod tests {
 
     #[test]
     fn shaders_compile_without_a_display() {
-        for (entry, target) in [
-            (s!("spriteVertex"), s!("vs_4_0")),
-            (s!("spriteFragment"), s!("ps_4_0")),
-            (s!("pileVertex"), s!("vs_4_0")),
-            (s!("pileFragment"), s!("ps_4_0")),
-            (s!("ploughVertex"), s!("vs_4_0")),
-            (s!("ploughFragment"), s!("ps_4_0")),
-            (s!("yetiVertex"), s!("vs_4_0")),
-            (s!("yetiFragment"), s!("ps_4_0")),
-        ] {
-            compile(entry, target).expect("the shader must compile on supported D3D11 devices");
-        }
+        compile_all().expect("the shaders must compile on supported D3D11 devices");
     }
 }
 
@@ -508,15 +587,15 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
     unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()) }
 }
 
-fn vertex_shader(device: &ID3D11Device, code: &ID3DBlob) -> Result<ID3D11VertexShader> {
+fn vertex_shader(device: &ID3D11Device, code: &[u8]) -> Result<ID3D11VertexShader> {
     let mut shader = None;
-    unsafe { device.CreateVertexShader(blob_bytes(code), None, Some(&mut shader))? };
+    unsafe { device.CreateVertexShader(code, None, Some(&mut shader))? };
     shader.ok_or_else(Error::empty)
 }
 
-fn pixel_shader(device: &ID3D11Device, code: &ID3DBlob) -> Result<ID3D11PixelShader> {
+fn pixel_shader(device: &ID3D11Device, code: &[u8]) -> Result<ID3D11PixelShader> {
     let mut shader = None;
-    unsafe { device.CreatePixelShader(blob_bytes(code), None, Some(&mut shader))? };
+    unsafe { device.CreatePixelShader(code, None, Some(&mut shader))? };
     shader.ok_or_else(Error::empty)
 }
 

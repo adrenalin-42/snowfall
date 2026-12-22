@@ -49,6 +49,22 @@ _Avoid_: throw, toss
 A Pile slowly losing height over time.
 _Avoid_: thaw, decay
 
+### Christmas
+
+**Decorations**:
+The Lights, the Tree, and the Santa hats and wreath the visitors and Snowmen wear, up in season (December to 7 January), always or never. They carry no snow and take no clicks.
+_Avoid_: ornaments, theme
+
+**Lights**:
+The string of coloured lamps along the top edge of every screen. Windows are in front of it.
+_Avoid_: garland, fairy lights
+
+**Tree**:
+The decorated fir with presents on the Ground of the main screen. Windows are in front of it, and the Pile lies in front of its foot.
+
+**Santa**:
+A visitor who crosses the sky of the main screen once in his sleigh, behind the falling snow and in front of the windows.
+
 ### Places
 
 **Overlay**:

@@ -8,6 +8,10 @@ Snow drifts down over your screen, settles on the tops of your windows and along
 
 Windows 10 (version 2004 or later) or Windows 11, 64-bit.
 
+![Christmas lights along the top of the screen, Santa's sleigh in the sky, a yeti and a snowman in Santa hats, and a decorated tree in the snow](docs/images/christmas.png)
+
+*A test scene drawn with Snowfall's own engine and shaders.*
+
 ---
 
 ## Features
@@ -15,6 +19,7 @@ Windows 10 (version 2004 or later) or Windows 11, 64-bit.
 - **Snow that settles.** Drifts build up on window tops and the taskbar, round off at window corners, and melt away slowly when the snowfall stops.
 - **Weather to taste.** Light or heavy snow, light or strong wind from either side, adjustable opacity, and a choice of which monitors get snow.
 - **Snow play.** Roll snowballs out of a drift with the mouse and throw them, stack three into a snowman, and watch the occasional snowplough or yeti come by.
+- **Christmas decorations.** From December to 7 January, lights twinkle along the top of the screen, a tree stands on the taskbar, snowmen and the yeti wear Santa hats, and Santa flies by now and then. Your windows stay in front of the lights and the tree. Keep them up all year, or turn them off, under **Appearance**.
 - **Out of the way.** Click-through, hidden from screenshots and screen recordings, and faded out while a full-screen app is in front. You can also keep the snow behind your windows, on the wallpaper only.
 - **Light on resources.** It draws on the GPU, slows down when the snow is calm, and stops entirely while the screen is locked. On battery it runs at half strength, or pauses if you prefer.
 - **English and Russian**, following your Windows language.
@@ -50,7 +55,7 @@ cargo test --release --locked
 The app is written to `target\release\Snowfall.exe`. To build the installer as well, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
 
 ```sh
-iscc /DVersion=0.1.0 installer\Snowfall.iss
+iscc /DVersion=0.2.0 installer\Snowfall.iss
 ```
 
 The installer is written to `dist\Snowfall-Setup.exe`.

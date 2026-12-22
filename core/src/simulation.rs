@@ -4,6 +4,7 @@ use std::f32::consts::{PI, TAU};
 use std::hash::{BuildHasher, Hasher};
 use std::ops::Range;
 
+use crate::festive::{Festive, Flights, Santa};
 use crate::geometry::{Rect, V2, smoothstep};
 use crate::layer::{SnowLayer, sample};
 use crate::play::{FIGHT_BALL_RADIUS, SnowPlay, Snowball, SnowballId, SnowballState, Snowman, Surface};
@@ -363,6 +364,8 @@ pub struct SnowSimulation {
     play: SnowPlay,
     plough: Plough,
     yeti: YetiVisits,
+    festive: Festive,
+    santa: Flights,
     air: Air,
 }
 
@@ -394,6 +397,8 @@ impl SnowSimulation {
             play: SnowPlay::new(),
             plough: Plough::new(),
             yeti: YetiVisits::new(Random::new()),
+            festive: Festive::Off,
+            santa: Flights::new(Random::new()),
             air: Air {
                 flakes: Vec::new(),
                 grains: Vec::new(),
@@ -426,6 +431,7 @@ impl SnowSimulation {
     pub(crate) fn seed_random(&mut self, seed: u64) {
         self.air.random = Random::seeded(seed);
         self.yeti.seed_random(seed);
+        self.santa.seed_random(seed);
     }
 
     pub fn height(&self) -> f32 {
@@ -493,6 +499,10 @@ impl SnowSimulation {
 
     /// Only the main screen gets a Snowplough.
     pub fn set_main_screen(&mut self, main: bool) {
+        if main != self.plough.main_screen {
+            // The Tree goes with it.
+            self.air.windows_changed = true;
+        }
         self.plough.main_screen = main;
         if !main {
             self.plough.stop();
@@ -533,6 +543,38 @@ impl SnowSimulation {
 
     pub fn yeti(&self) -> Option<&Yeti> {
         self.yeti.running.as_ref()
+    }
+
+    /// Puts the Christmas decorations up or takes them down. A flight under way finishes.
+    pub fn set_festive(&mut self, festive: Festive) {
+        if festive != self.festive {
+            self.festive = festive;
+            self.air.windows_changed = true;
+        }
+    }
+
+    pub fn festive(&self) -> Festive {
+        self.festive
+    }
+
+    /// The Tree stands, and Santa flies by himself, on the main screen only.
+    pub fn is_main_screen(&self) -> bool {
+        self.plough.main_screen
+    }
+
+    /// Sends Santa across this screen at once, decorated or not, unless he is already flying.
+    pub fn send_santa(&mut self) {
+        self.santa.send(self.width, self.height);
+        self.pace = Pace::Lively;
+    }
+
+    pub fn santa(&self) -> Option<&Santa> {
+        self.santa.running.as_ref()
+    }
+
+    /// How opaque flakes, Snowballs, Snowmen and decorations are drawn, from 0 to 1.
+    pub fn opacity(&self) -> f32 {
+        self.opacity
     }
 
     #[cfg(test)]
@@ -690,6 +732,7 @@ impl SnowSimulation {
             && self.play.is_empty()
             && self.plough.running.is_none()
             && self.yeti.running.is_none()
+            && self.santa.running.is_none()
             && self.air.gust.is_none()
             && self.air.overflow.is_empty()
             && self.dormant.is_empty()
@@ -737,7 +780,12 @@ impl SnowSimulation {
             self.plough.wait(&self.layers[0], GROUND_DEPTH, dt, &mut self.air.random);
             self.yeti.wait(&self.play.snowmen, self.width, dt);
         }
-        let was_moving = self.sprite_count() > 0 || self.yeti.running.is_some();
+        if self.festive == Festive::Lively && self.is_main_screen() {
+            self.santa.wait(self.width, self.height, dt);
+        }
+        // What was in sight has to be drawn once more after it leaves.
+        let was_moving = self.sprite_count() > 0 || self.yeti.running.is_some() || self.santa.running.is_some();
+        self.santa.advance(self.width, self.height, dt);
         self.air.heights_changed = false;
 
         let wind = self.air.slide_wind;
@@ -819,6 +867,7 @@ impl SnowSimulation {
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = self.plough.running.is_some()
             || self.yeti.running.is_some()
+            || self.santa.running.is_some()
             || !self.plough.particles.is_empty()
             || air.grains.len() > 24
             || air.slide_wind.abs() > 20.0

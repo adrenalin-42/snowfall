@@ -131,6 +131,8 @@ pub fn build(settings: &Settings, context: &Context) -> View {
     let mut opacity = submenu(text.opacity, 2, Kind::Popup);
     opacity.label = copy.snow_opacity.into();
     opacity.caption.clear();
+    let mut decorations = submenu(text.decorations, 14, Kind::Popup);
+    decorations.label = copy.decorations.into();
     let theme = Row {
         label: copy.theme_heading.into(),
         caption: String::new(),
@@ -172,13 +174,14 @@ pub fn build(settings: &Settings, context: &Context) -> View {
                     group(vec![
                         action(Action::SendSnowplough, copy.snowplough, copy.plough_hint.into(), 1),
                         action(Action::SendYeti, copy.yeti, copy.yeti_hint.into(), 3),
+                        action(Action::SendSanta, copy.santa, copy.santa_hint.into(), 3),
                     ]),
                 ],
             },
             Page {
                 title: copy.tabs[3],
                 footer: "",
-                groups: vec![Group { heading: copy.theme_heading, rows: vec![theme], caption: copy.theme_hint }, group(vec![opacity])],
+                groups: vec![Group { heading: copy.theme_heading, rows: vec![theme], caption: copy.theme_hint }, group(vec![opacity, decorations])],
             },
             Page {
                 title: copy.tabs[4],
@@ -559,7 +562,7 @@ mod tests {
                     copy.themes
                         .iter()
                         .chain(copy.buttons.iter())
-                        .chain([copy.yeti, copy.yeti_hint].iter())
+                        .chain([copy.yeti, copy.yeti_hint, copy.santa, copy.santa_hint, copy.decorations].iter())
                         .chain(copy.levels.iter())
                         .all(|s| !s.is_empty())
                 );

@@ -14,19 +14,20 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
+use snowfall_core::festive::{self, Festive};
 use snowfall_core::simulation::SnowSimulation;
 
 use crate::carry::Carry;
 use crate::desktop::{self, DesktopLayer};
 use crate::grab::Grabs;
-use crate::light::{Sky, Wallpapers};
+use crate::light::{self, Sky, Wallpapers};
 use crate::log;
 use crate::power::{self, Power, Strength};
 use crate::render::Gpu;
 use crate::screen::{
     BACKDROP_CHANGED, Clock, DISPLAYS_CHANGED, Monitor, Names, Screen, dip_size, display_names, listen, monitors, walls, watch_taskbar,
 };
-use crate::settings::Settings;
+use crate::settings::{Decorations, Settings};
 use crate::tracker::{self, Tracker};
 
 pub enum Command {
@@ -42,6 +43,7 @@ pub enum Command {
     ClearSnow(bool),
     SendSnowplough,
     SendYeti,
+    SendSanta,
     Quit,
 }
 
@@ -100,7 +102,8 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 Command::Quit => return Ok(()),
                 Command::Settings(next) => {
                     let previous = std::mem::replace(&mut settings, next);
-                    let snow = |s: &Settings| (s.level, s.wind, s.keep_windows_clear, s.snowballs, s.plough_taskbar, s.melt, s.opacity);
+                    let snow =
+                        |s: &Settings| (s.level, s.wind, s.keep_windows_clear, s.snowballs, s.plough_taskbar, s.melt, s.opacity, s.decorations);
                     if snow(&settings) != snow(&previous) {
                         let now = Clock::now();
                         screens.iter_mut().for_each(|screen| {
@@ -120,7 +123,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     } else if settings.screens_off != previous.screens_off || stale {
                         screens = sync_screens(&gpu, &settings, &mut layout, screens, layer, false, power);
                     }
-                    if settings.pause_on_battery != previous.pause_on_battery {
+                    if settings.pause_on_battery != previous.pause_on_battery || settings.decorations != previous.decorations {
                         apply_power(&mut screens, power, &settings);
                     }
                     if settings.show_in_screenshots != previous.show_in_screenshots {
@@ -149,6 +152,13 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     if let Some(i) = target {
                         screens[i].simulation.send_yeti();
                         screens[i].wake(Clock::now());
+                    }
+                }
+                Command::SendSanta => {
+                    let main = screens.iter().position(|screen| screen.monitor.primary).unwrap_or(0);
+                    if let Some(screen) = screens.get_mut(main) {
+                        screen.simulation.send_santa();
+                        screen.wake(Clock::now());
                     }
                 }
                 Command::ClearSnow(calm) => {
@@ -222,6 +232,9 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             if now >= light_at {
                 light_at = now + clock.frequency * 60;
                 sky = Sky::now();
+                // Christmas comes and goes while the app runs.
+                let festive = festive(&settings, power);
+                screens.iter_mut().for_each(|screen| screen.simulation.set_festive(festive));
                 if let Some(wallpapers) = &wallpapers {
                     screens.iter_mut().for_each(|screen| screen.update_backdrop(wallpapers));
                 }
@@ -436,6 +449,24 @@ fn configure(simulation: &mut SnowSimulation, settings: &Settings, main_screen: 
     simulation.set_opacity(settings.opacity.percent() as f32 / 100.0);
 }
 
+/// Whether the decorations are up today, and whether they may move: not under battery saver, nor when Windows is asked
+/// for less motion.
+fn festive(settings: &Settings, power: Power) -> Festive {
+    let up = match settings.decorations {
+        Decorations::InSeason => {
+            let (month, day) = light::today();
+            festive::in_season(month, day)
+        }
+        Decorations::Always => true,
+        Decorations::Off => false,
+    };
+    match up {
+        false => Festive::Off,
+        true if power.saver || !crate::app::animations_enabled() => Festive::Still,
+        true => Festive::Lively,
+    }
+}
+
 fn read_power() -> Power {
     let mut status = SYSTEM_POWER_STATUS::default();
     if unsafe { GetSystemPowerStatus(&mut status) }.is_err() {
@@ -455,10 +486,12 @@ fn refresh_power(power: &mut Power, screens: &mut [Screen], settings: &Settings)
     }
 }
 
-/// Gives every screen the strength the power source and Pause on battery call for.
+/// Gives every screen the strength the power source and Pause on battery call for, and its decorations.
 fn apply_power(screens: &mut [Screen], power: Power, settings: &Settings) {
     let strength = power::strength(power, settings.pause_on_battery);
+    let festive = festive(settings, power);
     for screen in screens {
+        screen.simulation.set_festive(festive);
         screen.simulation.set_density(strength.density());
         screen.set_paused(strength == Strength::Paused);
     }

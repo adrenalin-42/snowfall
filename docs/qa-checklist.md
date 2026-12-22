@@ -104,6 +104,16 @@ Start from a clean profile where an item says so: quit Snowfall, delete `HKCU\So
 - [ ] Starting Snowfall a second time doesn't start a second copy.
 - [ ] Switching between light and dark taskbar recolours the tray snowflake.
 
+## Christmas decorations
+
+- [ ] In season (1 December to 7 January) and by default, Lights hang along the top of every screen and the Tree stands at the right end of the main screen's taskbar. Outside the season neither shows; **Always** brings them up at once, **Off** takes them down at once.
+- [ ] A window over the Lights or the Tree hides just the part it covers, also while it is dragged. Maximized, or snapped side by side with another, windows hide them all.
+- [ ] Clicks on the Lights and the Tree reach the desktop icons and windows under them.
+- [ ] Snowmen and the Yeti wear Santa hats and the Snowplough a wreath, facing the way they do.
+- [ ] **Send Santa** flies him once across the main screen, also with the decorations off and with snowfall off.
+- [ ] With Windows' Animation effects off, or under battery saver, the Lights shine steadily and Santa only comes when sent.
+- [ ] With snowfall off and no snow left, the decorations stay up, the Lights still twinkle, and CPU use stays near zero.
+
 ## First run and updates
 
 - [ ] On a clean profile, the first launch shows one notification ("Snowfall is running — settings are in the snowflake icon"), and registers start at login for the current exe. The second launch shows none.
